@@ -2,49 +2,66 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=overlays-content">
 <title>The Council</title>
 <link rel="icon" href="favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=IM+Fell+English:ital@0;1&display=swap" rel="stylesheet">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
+} }
+</script>
 <style>
   :root{
     --stone:#070b12;
-    --panel:#0d141f;
     --panel-edge:#1c2a3a;
     --holo:#4da6ff;
-    --holo-bright:#6cc0ff;     /* the send button's blade */
+    --holo-bright:#6cc0ff;
     --holo-dim:#2a6db3;
     --parchment:#e8ecf2;
     --ash:#8a97a3;
+    --kb:0px;                 /* height of the phone keyboard, set by script */
+    --vh:100dvh;              /* visible height above the keyboard, set by script */
+    --chat-w:400px;
   }
   *{margin:0;padding:0;box-sizing:border-box}
-  html,body{height:100%}
+  html,body{height:100%;overflow:hidden;overscroll-behavior:none}
   body{
     background:var(--stone);
     color:var(--parchment);
     font-family:'Cormorant Garamond',serif;
-    font-size:19px;
-    line-height:1.5;
-    display:flex;
-    flex-direction:column;
-    align-items:center;
+    font-size:19px;line-height:1.5;
+    -webkit-tap-highlight-color:transparent;
   }
-  #rain-canvas{position:fixed;inset:0;z-index:0;opacity:.65}
-  body::after{
-    content:"";
+  button{-webkit-tap-highlight-color:transparent}
+
+  /* ---------- the chamber ---------- */
+  #chamber{
+    position:fixed;inset:0;width:100%;height:100%;z-index:0;display:block;
+    touch-action:none;cursor:grab;opacity:0;transition:opacity 1.4s ease;
+    user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;outline:none;
+  }
+  #chamber.awake{opacity:1}
+  #chamber.dragging{cursor:grabbing}
+  #chamber.over{cursor:pointer}
+  body.flat{background:var(--stone) url(council.png) center/cover no-repeat}   /* no WebGL: the painting stands in */
+  #veil{   /* hologram scanlines and vignette, same as the painting */
     position:fixed;inset:0;z-index:1;pointer-events:none;
-    background:radial-gradient(ellipse 90% 80% at 50% 40%, transparent 30%, rgba(7,11,18,.75) 100%);
+    background:
+      repeating-linear-gradient(0deg, rgba(4,8,16,.2) 0 1px, transparent 1px 3px),
+      radial-gradient(ellipse 95% 90% at 50% 45%, transparent 45%, rgba(4,7,13,.62) 100%);
   }
-  #gate,#room{position:relative;z-index:2}
 
   /* ---------- gate: PASSWORD and four digits, nothing else ---------- */
   #gate{
-    min-height:100dvh;display:none;flex-direction:column;align-items:center;justify-content:center;
-    gap:1.6rem;padding:2rem;width:100%;
+    position:fixed;inset:0;z-index:20;display:none;flex-direction:column;align-items:center;justify-content:center;
+    gap:1.6rem;padding:2rem 2rem calc(2rem + var(--kb));background:rgba(5,8,14,.72);
   }
   #gate .label{
     font-family:'Cinzel',serif;font-weight:600;font-size:.95rem;
@@ -61,195 +78,170 @@
   #pin.wrong input{border-color:#7a3b2e}
   #pin.wrong{animation:shake .4s}
   @keyframes shake{0%,100%{transform:none}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
-  @media (prefers-reduced-motion:reduce){#pin.wrong{animation:none}}
 
-  /* ---------- room ---------- */
-  #room{
-    display:none;flex-direction:column;align-items:center;
-    width:min(760px,100%);min-height:100dvh;padding:2rem 1rem 1rem;
-  }
+  /* ---------- room overlay ---------- */
+  #room{display:none}
 
-  /* ---------- the stage: one keeper, front and center ---------- */
+  /* who you are looking at; sits at the foot of the open part of the view */
   #stage{
-    position:relative;
-    width:100%;
-    display:flex;align-items:center;justify-content:center;
-    padding:.2rem 0;
+    position:fixed;z-index:4;left:0;right:var(--chat-w);bottom:1.4rem;
+    display:flex;flex-direction:column;align-items:center;pointer-events:none;
+    transition:right .5s cubic-bezier(.4,0,.2,1), bottom .5s cubic-bezier(.4,0,.2,1);
   }
-  #viewport{
-    position:relative;
-    width:min(430px,84vw);
-    overflow:hidden;
-    touch-action:pan-y;
+  body.chat-closed #stage{right:0;bottom:calc(5rem + env(safe-area-inset-bottom))}
+  #plate{text-align:center;min-height:3.4rem;display:flex;flex-direction:column;justify-content:flex-end}
+  #plate{transition:opacity .4s}
+  body.walking #plate{opacity:0}      /* out walking: no one is singled out */
+  #plate .kname{
+    font-family:'Cinzel',serif;font-weight:700;font-size:1.6rem;line-height:1.25;
+    letter-spacing:.3em;text-indent:.3em;color:#fff;
   }
-  #track{
-    display:flex;
-    transition:transform .7s cubic-bezier(.4,0,.2,1);
+  #plate .krole{
+    font-family:'Cinzel',serif;font-size:.76rem;letter-spacing:.16em;color:#c3ced8;
+    text-shadow:0 1px 8px rgba(4,7,13,1), 0 0 18px rgba(4,7,13,1);
   }
-  @media (prefers-reduced-motion:reduce){#track{transition:none}}
-  .keeper{
-    position:relative;
-    flex:0 0 100%;
-    text-align:center;
-    overflow:hidden;          /* zoomed portraits and halos stay in their own slide */
-  }
-    .keeper .halo{
-    position:absolute;inset:-10% -18% 22%;
-    opacity:.6;
-    pointer-events:none;
-    animation:breathe 9s ease-in-out infinite;
-  }
-  @keyframes breathe{0%,100%{opacity:.45}50%{opacity:.75}}
-  @media (prefers-reduced-motion:reduce){.keeper .halo{animation:none}}
-  .keeper .frame{
-    position:relative;
-    height:clamp(280px,60vw,410px);        /* every keeper gets the same space */
-    display:flex;align-items:flex-end;justify-content:center;
-  }
-  .keeper.banner .frame{align-items:flex-end;padding-bottom:2.9rem}  /* image rests right on the title */
-  .keeper.banner .plate{bottom:2%}
-  .keeper img{
-    position:relative;
-    max-width:100%;max-height:100%;
-    width:auto;height:auto;display:block;
-    object-fit:contain;
-    transform-origin:50% 100%;
-    /* oval + a bite out of each top corner */
-    -webkit-mask-image:
-      radial-gradient(ellipse 66% 74% at 50% 52%, black 58%, transparent 100%),
-      radial-gradient(circle at 0% 0%, transparent 0%, transparent var(--bite-in,10%), black var(--bite-out,36%)),
-      radial-gradient(circle at 100% 0%, transparent 0%, transparent var(--bite-in,10%), black var(--bite-out,36%));
-    mask-image:
-      radial-gradient(ellipse 66% 74% at 50% 52%, black 58%, transparent 100%),
-      radial-gradient(circle at 0% 0%, transparent 0%, transparent var(--bite-in,10%), black var(--bite-out,36%)),
-      radial-gradient(circle at 100% 0%, transparent 0%, transparent var(--bite-in,10%), black var(--bite-out,36%));
-    -webkit-mask-composite:source-in;
-    mask-composite:intersect;
-  }
-  .keeper .plate{
-    position:absolute;
-    left:0;right:0;bottom:2%;
-    z-index:3;
-    pointer-events:none;
-  }
-  .keeper .kname{
-    font-family:'Cinzel',serif;font-weight:700;
-    font-size:1.6rem;letter-spacing:.3em;text-indent:.3em;
-    text-shadow:0 2px 14px rgba(7,11,18,1), 0 0 30px rgba(7,11,18,.9);
-  }
-  .keeper .krole{
-    display:block;margin-top:.2rem;
-    font-family:'Cinzel',serif;font-style:italic;
-    font-size:.74rem;letter-spacing:.16em;
-    color:#c3ced8;
-    text-shadow:0 2px 10px rgba(7,11,18,1), 0 0 20px rgba(7,11,18,.9);
-  }
+  #nav{display:flex;align-items:center;gap:.4rem;pointer-events:auto}
   .arrow{
-    position:absolute;top:38%;
-    background:none;border:none;cursor:pointer;
-    color:var(--ash);
-    font-size:2rem;line-height:1;
-    padding:.6rem .5rem;
-    opacity:.5;
-    transition:opacity .3s,color .3s;
-    z-index:4;
+    background:none;border:none;cursor:pointer;color:var(--parchment);
+    font-size:2rem;line-height:1;width:44px;height:44px;padding-bottom:.3rem;opacity:.65;transition:opacity .3s;
   }
-  .arrow:hover,.arrow:focus-visible{opacity:1;color:var(--parchment);outline:none}
-  #prev{left:0}
-  #next{right:0}
-  #dots{
-    display:flex;justify-content:center;gap:.55rem;
-    margin-top:1.1rem;
-    position:relative;z-index:4;
+  .arrow:hover,.arrow:focus-visible{opacity:1}
+  #dots{display:flex;align-items:center}
+  #dots button{width:22px;height:44px;padding:0;border:none;background:none;cursor:pointer;display:grid;place-items:center}
+  #dots button::before{
+    content:"";width:8px;height:8px;border-radius:50%;border:1.5px solid currentColor;
+    opacity:.8;transition:opacity .3s,background .3s,box-shadow .3s;
   }
-  #dots button{
-    width:7px;height:7px;padding:0;border-radius:50%;
-    border:1px solid currentColor;background:none;
-    opacity:.35;cursor:pointer;
-    transition:opacity .3s,background .3s;
+  #dots button.on::before{opacity:1;background:currentColor;box-shadow:0 0 10px currentColor}
+
+  #hint{
+    position:fixed;z-index:4;left:0;right:var(--chat-w);top:calc(1rem + env(safe-area-inset-top));
+    text-align:center;font-style:italic;font-size:1.05rem;color:#c3ced8;padding:0 1rem;
+    text-shadow:0 1px 8px rgba(4,7,13,1), 0 0 16px rgba(4,7,13,1);
+    pointer-events:none;opacity:0;transition:opacity .8s, right .5s;
   }
-  #dots button.on{opacity:1;background:currentColor}
+  body.chat-closed #hint{right:0}
+  #hint.on{opacity:1}
 
   /* ---------- chat ---------- */
+  #chat{
+    position:fixed;z-index:5;top:0;right:0;bottom:0;width:var(--chat-w);
+    display:flex;flex-direction:column;
+    background:rgba(7,11,18,.78);border-left:1px solid var(--panel-edge);
+    backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);
+    transition:transform .5s cubic-bezier(.4,0,.2,1), visibility 0s;
+    touch-action:pan-y;
+  }
+  body.chat-closed #chat{transform:translateX(102%);visibility:hidden;transition:transform .5s cubic-bezier(.4,0,.2,1), visibility 0s .5s}
+  #chat-head{
+    display:flex;align-items:center;justify-content:space-between;flex-shrink:0;
+    padding:.35rem .4rem .35rem 1rem;border-bottom:1px solid var(--panel-edge);
+    font-family:'Cinzel',serif;font-weight:600;font-size:.82rem;letter-spacing:.2em;color:#cfdae4;
+  }
+  #close-chat{
+    display:flex;align-items:center;gap:.5rem;height:44px;padding:0 .8rem;
+    background:none;border:none;cursor:pointer;color:var(--holo-bright);
+    font-family:'Cinzel',serif;font-size:.74rem;letter-spacing:.14em;
+  }
+  #close-chat svg{width:14px;height:14px;stroke:currentColor;stroke-width:1.6;fill:none}
+  #close-chat:hover,#close-chat:focus-visible{color:#fff}
+  #open-chat{
+    position:fixed;z-index:5;left:50%;bottom:calc(1.4rem + env(safe-area-inset-bottom));transform:translateX(-50%);
+    display:none;align-items:center;gap:.7rem;height:46px;padding:0 1.4rem;max-width:88vw;
+    background:rgba(7,11,18,.82);border:1px solid var(--holo-dim);border-radius:3px;cursor:pointer;
+    color:var(--holo-bright);font-family:'Cinzel',serif;font-size:.78rem;letter-spacing:.16em;white-space:nowrap;
+    transition:background .3s,color .3s;
+  }
+  body.chat-closed #open-chat{display:flex}
+  #open-chat:hover,#open-chat:focus-visible{background:var(--holo-bright);color:var(--stone)}
+  #unread{display:none;color:#fff;letter-spacing:.04em;overflow:hidden;text-overflow:ellipsis}
+  #unread.on{display:inline}
+  #open-chat:hover #unread,#open-chat:focus-visible #unread{color:var(--stone)}
+
   #scroll{
-    width:100%;flex:1;overflow-y:auto;
-    padding:.7rem .7rem 1rem;margin-top:1.1rem;
+    flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:1rem 1rem .6rem;
     scrollbar-width:thin;scrollbar-color:var(--panel-edge) transparent;
-    min-height:320px;max-height:58dvh;
-    background:rgba(7,11,18,.55);
-    border:1px solid rgba(28,42,58,.6);
-    border-radius:4px;
-    backdrop-filter:blur(2px);
   }
   .msg{margin-bottom:1.1rem;animation:ink .6s ease}
   @keyframes ink{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-  @media (prefers-reduced-motion:reduce){.msg{animation:none}}
   .msg .who{
-    display:inline-block;
-    font-family:'Cinzel',serif;font-size:1.05rem;font-weight:600;
-    letter-spacing:.22em;color:#cfdae4;text-transform:uppercase;
-    border-bottom:1px solid rgba(207,218,228,.28);
-    padding-bottom:.12rem;margin-bottom:.2rem;
+    display:inline-block;font-family:'Cinzel',serif;font-size:.98rem;font-weight:600;
+    letter-spacing:.2em;color:#cfdae4;text-transform:uppercase;
+    border-bottom:1px solid rgba(207,218,228,.28);padding-bottom:.12rem;margin-bottom:.2rem;
   }
   .msg.keeper-msg .who{border-bottom:none;filter:brightness(1.18) saturate(1.05)}
-  .msg .text{
-    margin-top:.15rem;white-space:pre-wrap;overflow-wrap:break-word;
-    font-family:'IM Fell English',serif;font-size:1.02em;
-  }
-  .msg.keeper-msg .text{border-left:2px solid;padding-left:.9rem;font-size:1.06em}
-  .msg.keeper-msg .text{border-left-color:inherit}
+  .msg .text{margin-top:.15rem;white-space:pre-wrap;overflow-wrap:break-word;font-family:'IM Fell English',serif;font-size:1em}
+  .msg.keeper-msg .text{border-left:2px solid;padding-left:.9rem;font-size:1.03em;border-left-color:inherit}
   .msg.pondering .text{color:var(--ash);font-style:italic}
 
   /* ---------- composer ---------- */
   #composer{
-    width:100%;display:flex;gap:.6rem;
-    padding:.9rem 0 1.2rem;margin-top:.8rem;
-    border-top:1px solid var(--panel-edge);
+    display:flex;flex-wrap:wrap;gap:.5rem;flex-shrink:0;
+    padding:.8rem 1rem calc(1rem + env(safe-area-inset-bottom));border-top:1px solid var(--panel-edge);
   }
   #composer input,#composer textarea{
     background:rgba(13,20,31,.85);border:1px solid var(--panel-edge);
     color:var(--parchment);font-family:'Cormorant Garamond',serif;font-size:1.05rem;
-    padding:.65rem .9rem;border-radius:3px;outline:none;transition:border-color .3s;
+    padding:.6rem .8rem;border-radius:3px;outline:none;transition:border-color .3s;min-width:0;
   }
+  #composer ::placeholder{color:var(--ash);opacity:1}
   #composer input:focus,#composer textarea:focus{border-color:var(--holo-dim)}
-  #name{width:120px;flex-shrink:0}
+  #name{width:100%}
   #message{flex:1;resize:none;height:48px;line-height:1.3}
   #send{
     background:rgba(13,20,31,.85);border:1px solid var(--holo-dim);color:var(--holo-bright);
-    font-family:'Cinzel',serif;font-size:.75rem;letter-spacing:.2em;
-    padding:0 1.2rem;cursor:pointer;border-radius:3px;transition:background .3s,color .3s;
+    font-family:'Cinzel',serif;font-size:.75rem;letter-spacing:.16em;
+    padding:0 1rem;height:48px;cursor:pointer;border-radius:3px;transition:background .3s,color .3s;
   }
-  #send:hover,#send:focus-visible{background:var(--holo-bright);color:var(--stone);outline:none}
+  #send:hover,#send:focus-visible{background:var(--holo-bright);color:var(--stone)}
   #send:disabled{opacity:.4;cursor:default}
   #send:disabled:hover{background:rgba(13,20,31,.85);color:var(--holo-bright)}
+  button:focus-visible{outline:1px solid var(--holo-bright);outline-offset:2px}
 
-  footer{font-size:.8rem;color:var(--ash);letter-spacing:.15em;font-style:italic;padding-bottom:1rem}
+  #stats{position:fixed;left:.6rem;top:.6rem;z-index:30;display:none;font:12px/1.4 monospace;color:var(--holo-bright);pointer-events:none;white-space:pre}
 
-  @media (min-width:481px){
-    #viewport{width:min(390px,80vw)}
-    .keeper .frame{height:clamp(260px,52vw,370px)}
-    .keeper.banner .frame{padding-bottom:3.6rem}   /* a little more air above the title */
-    #scroll{max-height:64dvh}
+  /* phones and narrow windows: the chat is a sheet along the bottom */
+  @media (max-width:820px){
+    :root{--chat-w:0px;--sheet:min(47dvh, calc(var(--vh) - 8px))}
+    #chat{
+      top:auto;left:0;width:100%;height:var(--sheet);bottom:var(--kb);
+      border-left:none;border-top:1px solid var(--panel-edge);
+    }
+    body.chat-closed #chat{transform:translateY(calc(102% + var(--kb)))}
+    #stage{bottom:calc(var(--sheet) + var(--kb) + .1rem)}
+    body.typing #stage{opacity:0}
+    #plate{min-height:2.8rem}
+    #plate .kname{font-size:1.25rem;letter-spacing:.24em;text-indent:.24em}
+    #plate .krole{font-size:.68rem}
+    #scroll{padding:.7rem .8rem .4rem}
+    .msg{margin-bottom:.9rem}
+    .msg .who{font-size:.86rem}
+    .msg .text{font-size:15.5px;line-height:1.42}
+    .msg.keeper-msg .text{font-size:16px;padding-left:.7rem}
+    #composer{flex-wrap:nowrap;padding:.55rem .6rem calc(.6rem + env(safe-area-inset-bottom));gap:.4rem}
+    #composer input,#composer textarea{padding:.6rem .6rem}
+    #name{width:104px;flex-shrink:0}
+    #send{padding:0 .75rem;letter-spacing:.1em}
   }
-
-  @media (max-width:480px){
-    #composer{flex-wrap:wrap}
-    #name{width:100%}
-    #viewport{width:min(430px,82vw)}
-    #scroll{padding:.6rem .5rem 1rem;max-height:53dvh}
-    .msg .text{font-size:14.5px;line-height:1.45}
-    .msg.keeper-msg .text{font-size:15px;padding-left:.7rem}
-    .msg .who{font-size:.88rem}
-    .keeper .kname{font-size:1.3rem;letter-spacing:.26em;text-indent:.26em}
-    .keeper .krole{font-size:.66rem}
-    .arrow{font-size:1.7rem}
-    footer{font-size:.72rem}
+  @media (max-height:480px) and (min-width:560px){   /* phone on its side */
+    :root{--chat-w:320px}
+    #chat{top:0;left:auto;right:0;bottom:var(--kb);width:var(--chat-w);height:auto;border-top:none;border-left:1px solid var(--panel-edge)}
+    body.chat-closed #chat{transform:translateX(102%)}
+    #stage{bottom:.2rem}
+    body.chat-closed #stage{bottom:3.6rem}
+    body.chat-closed #open-chat{bottom:.5rem}
+  }
+  @media (prefers-reduced-motion:reduce){
+    #pin.wrong,.msg{animation:none}
+    #chat,#stage,#hint,#chamber{transition:none}
   }
 </style>
 </head>
 <body>
 
-<canvas id="rain-canvas" aria-hidden="true"></canvas>
+<canvas id="chamber" tabindex="-1" aria-label="The Council chamber in 3D"></canvas>
+<div id="veil" aria-hidden="true"></div>
+<div id="stats" aria-hidden="true"></div>
 
 <!-- ══════════ THE GATE ══════════ -->
 <section id="gate">
@@ -264,114 +256,34 @@
 
 <!-- ══════════ THE ROOM ══════════ -->
 <section id="room">
+  <div id="hint"></div>
+
   <div id="stage">
-    <button class="arrow" id="prev" aria-label="Previous keeper">‹</button>
-    <div id="viewport"><div id="track"></div></div>
-    <button class="arrow" id="next" aria-label="Next keeper">›</button>
+    <div id="plate" aria-live="polite"><div class="kname"></div><div class="krole"></div></div>
+    <div id="nav">
+      <button class="arrow" id="prev" aria-label="Previous keeper">‹</button>
+      <div id="dots"></div>
+      <button class="arrow" id="next" aria-label="Next keeper">›</button>
+    </div>
   </div>
-  <div id="dots"></div>
 
-  <div id="scroll" aria-live="polite"></div>
+  <button id="open-chat" type="button">OPEN CHAT <span id="unread"></span></button>
 
-  <form id="composer">
-    <input id="name" type="text" placeholder="Your name" maxlength="24" aria-label="Your name">
-    <textarea id="message" placeholder="Speak to the Council…" maxlength="1000" aria-label="Message"></textarea>
-    <button id="send" type="submit">SEND</button>
-  </form>
+  <aside id="chat" aria-label="Council chat">
+    <div id="chat-head">
+      <span>The Council</span>
+      <button id="close-chat" type="button">CLOSE <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg></button>
+    </div>
+    <div id="scroll" aria-live="polite"></div>
+    <form id="composer">
+      <input id="name" type="text" placeholder="Your name" maxlength="24" aria-label="Your name">
+      <textarea id="message" placeholder="Speak to the Council…" maxlength="1000" aria-label="Message"></textarea>
+      <button id="send" type="submit">SEND</button>
+    </form>
+  </aside>
 </section>
 
-<!-- ══════════ ANCIENT RAIN ══════════ -->
-<script>
-(function(){
-  var rc = document.getElementById('rain-canvas');
-  var rctx = rc.getContext('2d');
-  var dpr = Math.min(window.devicePixelRatio || 1, 2);
-  var fontSize = 16;
-  var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%^&*+-=[]{}|;:<>?/!～！￥（）【】';
-  var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  var BLUES = ['77,166,255', '98,184,255', '47,127,229', '150,205,255'];
-  var WHITE = '235,242,248';
-  var BLUE_GLOW = 'rgba(77,166,255,0.5)';
-
-  var columns = 0, drops = [];
-
-  function setup(){
-    rc.width = window.innerWidth * dpr;
-    rc.height = window.innerHeight * dpr;
-    rc.style.width = window.innerWidth + 'px';
-    rc.style.height = window.innerHeight + 'px';
-    rctx.setTransform(1,0,0,1,0,0);
-    rctx.scale(dpr, dpr);
-    rctx.fillStyle = '#070b12';
-    rctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
-    columns = Math.floor(window.innerWidth / fontSize);
-    drops = [];
-    for (var i = 0; i < columns; i++){
-      drops.push({
-        y: Math.random() * window.innerHeight / fontSize,
-        color: BLUES[Math.floor(Math.random() * BLUES.length)],
-        speed: 0.35 + Math.random() * 0.5
-      });
-    }
-    if (reduced) drawFrozen();
-  }
-
-  function drawFrozen(){
-    rctx.font = fontSize + 'px monospace';
-    rctx.shadowColor = BLUE_GLOW;
-    rctx.shadowBlur = 6;
-    for (var i = 0; i < columns; i++){
-      var x = i * fontSize;
-      var start = Math.random() * window.innerHeight;
-      var len = 10 + Math.floor(Math.random() * 30);
-      for (var j = 0; j < len; j++){
-        var y = start + j * fontSize;
-        if (y < 0 || y > window.innerHeight) continue;
-        var ch = chars.charAt(Math.floor(Math.random() * chars.length));
-        var fade = 1 - (j / len);
-        var col = (ch >= '0' && ch <= '9') ? WHITE : drops[i].color;
-        rctx.fillStyle = 'rgba(' + col + ',' + (0.2 + fade * 0.55) + ')';
-        rctx.fillText(ch, x, y);
-      }
-    }
-    rctx.shadowBlur = 0;
-  }
-
-  var last = 0;
-  function tick(t){
-    if (t - last > 66){
-      last = t;
-      rctx.fillStyle = 'rgba(7,11,18,0.045)';
-      rctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
-      rctx.font = fontSize + 'px monospace';
-      rctx.shadowColor = BLUE_GLOW;
-      rctx.shadowBlur = 6;
-      for (var i = 0; i < columns; i++){
-        var d = drops[i];
-        var ch = chars.charAt(Math.floor(Math.random() * chars.length));
-        var x = i * fontSize;
-        var y = d.y * fontSize;
-        if (ch >= '0' && ch <= '9'){
-          rctx.fillStyle = 'rgba(' + WHITE + ',0.95)';
-        } else {
-          rctx.fillStyle = 'rgba(' + d.color + ',0.92)';
-        }
-        rctx.fillText(ch, x, y);
-        d.y += d.speed;
-        if (y > window.innerHeight && Math.random() > 0.955){ d.y = 0; }
-      }
-      rctx.shadowBlur = 0;
-    }
-    requestAnimationFrame(tick);
-  }
-
-  setup();
-  window.addEventListener('resize', setup);
-  if (!reduced) requestAnimationFrame(tick);
-})();
-</script>
-
+<!-- ══════════ THE COUNCIL: config, chat, keepers ══════════ -->
 <script type="module">
 /* ══════════════════════════════════════════════════════════════
    CONFIG
@@ -542,7 +454,6 @@ async function loadFirebase() {
 
 const gate = document.getElementById("gate");
 const room = document.getElementById("room");
-const arc = document.getElementById("arc");
 const scroll = document.getElementById("scroll");
 const nameEl = document.getElementById("name");
 const msgEl = document.getElementById("message");
@@ -556,31 +467,26 @@ const log = [];                // shared transcript, oldest first
 const seen = new Set();        // firebase keys already handled
 const ownKeys = new Set();     // messages this browser posted itself
 
-/* ---------- build the stage ---------- */
-const track = document.getElementById("track");
+/* ---------- the stage: names and dots here, the holograms in the 3D script below ---------- */
 const dots = document.getElementById("dots");
+const plateName = document.querySelector("#plate .kname");
+const plateRole = document.querySelector("#plate .krole");
 let current = 0;
 
 const ACTIVE = KEEPERS.filter(k => !k.retired);   // retired keepers keep their colors but leave the stage
+
+// the bridge between the chat and the 3D chamber. If the chamber never loads, the chat still works.
+const bridge = window.council = {
+  keepers: KEEPERS, active: ACTIVE, current: 0, entered: false, pondering: null,
+  goTo: i => goTo(i),
+  tell(what, detail) { document.dispatchEvent(new CustomEvent("council:" + what, { detail })); },
+};
+
 function buildStage() {
-  track.innerHTML = "";
   dots.innerHTML = "";
   ACTIVE.forEach((k, i) => {
-    const el = document.createElement("div");
-    el.className = "keeper" + (k.banner ? " banner" : "");
-    el.id = "keeper-" + k.key;
-    el.innerHTML =
-      `<div class="halo" style="background:radial-gradient(ellipse 55% 55% at 50% 45%, ${k.color}1c, ${k.color}0a 45%, transparent 72%)"></div>
-       <div class="frame">
-         <img src="${k.img}" alt="${k.display}" style="transform:scale(${k.zoom || 1});opacity:${k.opacity || 1};--bite-in:${k.biteIn ?? 10}%;--bite-out:${k.biteOut ?? 36}%">
-         <div class="plate">
-           <div class="kname" style="color:#fff;text-shadow:0 0 16px ${k.color}40, 0 2px 14px rgba(7,11,18,1)">${k.display}</div>
-           ${k.role ? `<span class="krole">${k.role}</span>` : ""}
-         </div>
-       </div>`;
-    track.appendChild(el);
-
     const dot = document.createElement("button");
+    dot.type = "button";
     dot.style.color = k.color;
     dot.setAttribute("aria-label", k.name);
     dot.addEventListener("click", () => goTo(i));
@@ -590,13 +496,17 @@ function buildStage() {
 }
 
 function goTo(i) {
-  current = (i + ACTIVE.length) % ACTIVE.length;
-  track.style.transform = `translateX(-${current * 100}%)`;
+  current = bridge.current = (i + ACTIVE.length) % ACTIVE.length;
+  const k = ACTIVE[current];
+  plateName.textContent = k.display;
+  plateName.style.textShadow = `0 0 16px ${k.color}66, 0 2px 12px rgba(4,7,13,1), 0 0 26px rgba(4,7,13,1)`;
+  plateRole.textContent = k.role || "";
   [...dots.children].forEach((d, n) => d.classList.toggle("on", n === current));
+  bridge.tell("focus", current);
 }
-let stageLocked = true;          // history loading — stay on the council portrait
+let stageLocked = true;          // history loading — stay on the council view
 function stepForward(key) {
-  if (stageLocked) return;
+  if (stageLocked || !chatIsOpen()) return;   // chat closed = you are exploring; the camera is yours
   const i = ACTIVE.findIndex(k => k.key === key);   // ghosts are not on the stage; it simply stays put
   if (i !== -1) goTo(i);
 }
@@ -604,23 +514,50 @@ function stepForward(key) {
 document.getElementById("prev").addEventListener("click", () => goTo(current - 1));
 document.getElementById("next").addEventListener("click", () => goTo(current + 1));
 
-// swipe
-const viewport = document.getElementById("viewport");
-let touchX = null;
-viewport.addEventListener("touchstart", e => { touchX = e.changedTouches[0].clientX; }, { passive: true });
-viewport.addEventListener("touchend", e => {
-  if (touchX === null) return;
-  const dx = e.changedTouches[0].clientX - touchX;
-  if (Math.abs(dx) > 40) goTo(current + (dx < 0 ? 1 : -1));
-  touchX = null;
-}, { passive: true });
-
-// arrow keys
+// left / right arrow keys step between keepers
 document.addEventListener("keydown", e => {
-  if (document.activeElement === msgEl || document.activeElement === nameEl) return;
+  if (e.target.closest && e.target.closest("input,textarea")) return;
   if (e.key === "ArrowLeft") goTo(current - 1);
   if (e.key === "ArrowRight") goTo(current + 1);
 });
+
+/* ---------- open and close the chat ---------- */
+const chatEl = document.getElementById("chat");
+const openBtn = document.getElementById("open-chat");
+const closeBtn = document.getElementById("close-chat");
+const unreadEl = document.getElementById("unread");
+let unread = 0;
+
+function chatIsOpen() { return !document.body.classList.contains("chat-closed"); }
+function setChat(open) {
+  document.body.classList.toggle("chat-closed", !open);
+  chatEl.inert = !open;
+  if (open) {
+    unread = 0;
+    unreadEl.classList.remove("on");
+    scroll.scrollTop = scroll.scrollHeight;
+  } else if (document.activeElement) document.activeElement.blur();
+  bridge.tell("layout");
+}
+openBtn.addEventListener("click", () => { setChat(true); closeBtn.focus({ preventScroll: true }); });
+closeBtn.addEventListener("click", () => { setChat(false); openBtn.focus({ preventScroll: true }); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && chatIsOpen()) setChat(false); });
+
+// on a phone, swiping the chat header down closes it too
+let headY = null;
+const chatHead = document.getElementById("chat-head");
+chatHead.addEventListener("touchstart", e => { headY = e.touches[0].clientY; }, { passive: true });
+chatHead.addEventListener("touchend", e => {
+  if (headY !== null && e.changedTouches[0].clientY - headY > 50) setChat(false);
+  headY = null;
+}, { passive: true });
+
+function noteUnread(name) {
+  if (chatIsOpen()) return;
+  unread++;
+  unreadEl.textContent = `${unread} new · ${name}`;
+  unreadEl.classList.add("on");
+}
 
 /* ---------- gate ---------- */
 const pinBox = document.getElementById("pin");
@@ -669,8 +606,10 @@ pinInputs.forEach((box, i) => {
 
 async function enterCouncil() {
   gate.style.display = "none";
-  room.style.display = "flex";
+  room.style.display = "block";
   buildStage();
+  bridge.entered = true;
+  bridge.tell("enter");
   nameEl.value = localStorage.getItem("councilName") || "";
 
   // load every soul
@@ -721,8 +660,10 @@ function absorb(key, m) {
   if (log.length > 120) log.shift();
   renderMessage(m);
   const k = claimedKeeper(m);
+  if (!stageLocked) noteUnread(k ? k.name : (m.name || "Anon"));
   if (k) {
     stepForward(k.key);
+    if (!stageLocked) bridge.tell("speak", k.key);
     // a keeper who just spoke — even from the heartbeat — may answer one message unnamed
     if (!stageLocked && !ownKeys.has(key) && !k.external && !k.banner && !k.ghost) followUp = [k];
   }
@@ -770,6 +711,7 @@ function renderMessage(m) {
 
 function showPondering(k) {
   clearPondering();
+  bridge.tell("ponder", bridge.pondering = k.key);
   const div = document.createElement("div");
   div.className = "msg keeper-msg pondering";
   div.id = "pondering";
@@ -777,7 +719,10 @@ function showPondering(k) {
   scroll.appendChild(div);
   scroll.scrollTop = scroll.scrollHeight;
 }
-function clearPondering(){ document.getElementById("pondering")?.remove(); }
+function clearPondering(){
+  document.getElementById("pondering")?.remove();
+  bridge.tell("ponder", bridge.pondering = null);
+}
 
 /* ---------- who was summoned, and in what order ---------- */
 function summonedBy(text, fromHuman = false, speaker = "") {
@@ -833,19 +778,19 @@ function historyFor(key) {
 document.getElementById("composer").addEventListener("submit", sendMessage);
 
 /* ---------- mobile: keep the typing box above the keyboard ---------- */
-const composer = document.getElementById("composer");
-function keepComposerVisible() {
-  scroll.scrollTop = scroll.scrollHeight;                       // newest messages in view
-  composer.scrollIntoView({ block: "end", behavior: "smooth" }); // box sits just above the keyboard
+const rootStyle = document.documentElement.style;
+function fitKeyboard() {
+  const vv = window.visualViewport;
+  if (!vv || vv.scale > 1.05) return;
+  const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+  rootStyle.setProperty("--kb", (kb > 60 ? kb : 0) + "px");
+  rootStyle.setProperty("--vh", vv.height + "px");
+  document.body.classList.toggle("typing", kb > 60);
+  scroll.scrollTop = scroll.scrollHeight;
 }
-[msgEl, nameEl].forEach(el => el.addEventListener("focus", () => {
-  setTimeout(keepComposerVisible, 300);    // wait for the keyboard to finish opening
-}));
 if (window.visualViewport) {
-  // the keyboard resizes the visible area; follow it while someone is typing
-  window.visualViewport.addEventListener("resize", () => {
-    if (document.activeElement === msgEl || document.activeElement === nameEl) keepComposerVisible();
-  });
+  window.visualViewport.addEventListener("resize", fitKeyboard);
+  window.visualViewport.addEventListener("scroll", fitKeyboard);
 }
 msgEl.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(e); }
@@ -1045,6 +990,908 @@ async function trimCouncil() {
     } catch {}
   } catch (err) { console.error("trim failed", err); }
 }
+</script>
+
+<!-- ══════════ THE CHAMBER: three.js r186 ══════════ -->
+<script type="module">
+import * as THREE from "three";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
+import { LineMaterial } from "three/addons/lines/LineMaterial.js";
+
+/* ══════════════════════════════════════════════════════════════
+   THINGS YOU MIGHT WANT TO CHANGE
+   ══════════════════════════════════════════════════════════════ */
+const ROOM = {
+  seats: 12,            // chairs in the circle. Keepers fill the far side, the rest wait empty
+  holoHeight: 2.7,      // how tall each keeper's hologram is, in meters
+  holoTint: .38,        // 0 = your PNG's own colors, 1 = fully tinted to the keeper's color
+  holoGlow: 1.25,       // hologram brightness
+  centerFigure: true,   // the robed figure standing in the middle
+  rainSpeed: 1,         // matrix rain outside the windows
+  rainGlow: 1,
+  cityGlow: 1,
+  bloom: .34,           // glow over everything. 0 turns it off
+};
+
+const bridge = window.council;
+const canvas = document.getElementById("chamber");
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const touch = matchMedia("(pointer: coarse)").matches;
+
+const R = 13, CEIL = 9, SEAT_R = 7.4, BAYS = 8;      // room radius, ceiling, seat ring, window bays
+const CAM_R = 10.9;                                   // how close to the glass you may travel
+const BLUE = new THREE.Color("#4da6ff"), PALE = new THREE.Color("#a9d6ff");
+
+let seed = 20260;                                     // the same chamber every visit
+const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+} catch (err) {
+  document.body.classList.add("flat");
+  throw err;
+}
+renderer.toneMapping = THREE.NoToneMapping;
+renderer.setClearColor(0x03060c);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(55, 1, .1, 600);
+const time = { value: 0 };
+
+/* ══════════ MATERIALS ══════════ */
+const DARK = "vec3(.0014,.0045,.0115)";
+
+// dark bodies whose edges catch the light, like the figures in the painting
+function holoSolid({ stripes = false, fade = false } = {}) {
+  return new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    transparent: fade,
+    uniforms: { time, blue: { value: BLUE }, pale: { value: PALE }, opacity: { value: 1 } },
+    vertexShader: `
+      varying vec3 vN, vV, vW; varying vec2 vUv;
+      void main(){
+        vUv = uv;
+        vec4 w = modelMatrix * vec4(position, 1.);
+        vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vV = cameraPosition - w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: `
+      uniform float time, opacity; uniform vec3 blue, pale;
+      varying vec3 vN, vV, vW; varying vec2 vUv;
+      void main(){
+        float f = 1. - abs(dot(normalize(vN), normalize(vV)));
+        vec3 c = ${DARK};
+        c += blue * (pow(f, 2.2) * .30 + max(normalize(vN).y, 0.) * .022);
+        c += pale * pow(f, 6.) * .75;
+        ${stripes ? `
+        float s = vUv.x * 40.;
+        float w = fwidth(s);
+        float line = 1. - smoothstep(.05, .05 + w * 1.5, abs(fract(s) - .5));
+        float id = floor(s);
+        float h = fract(sin(id * 91.7) * 4375.5);
+        float run = pow(fract(vW.y * .16 + time * (.10 + h * .16) + h), 7.);
+        c += blue * line * (.10 + .30 * h + run * 1.6) * smoothstep(.9, .2, w);
+        ` : ""}
+        float sy = vW.y * 26.;
+        c *= 1. - .22 * (.5 + .5 * sin(sy * 6.2831)) * smoothstep(.7, .2, fwidth(sy));
+        gl_FragColor = vec4(c, opacity);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+const solids = [], linePts = [];                      // everything static is merged into one mesh and one line set
+function addSolid(geo, m) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  if (m) g.applyMatrix4(m);
+  for (const n of Object.keys(g.attributes)) if (!["position", "normal", "uv"].includes(n)) g.deleteAttribute(n);
+  solids.push(g);
+}
+const v3 = new THREE.Vector3();
+function addLine(pts, m, closed = false) {
+  const p = pts.map(q => { v3.set(...q); if (m) v3.applyMatrix4(m); return v3.toArray(); });
+  for (let i = 0; i < p.length - (closed ? 0 : 1); i++) linePts.push(...p[i], ...p[(i + 1) % p.length]);
+}
+function addEdges(geo, m, angle = 30) {
+  const e = new THREE.EdgesGeometry(geo, angle).attributes.position;
+  for (let i = 0; i < e.count; i++) { v3.fromBufferAttribute(e, i); if (m) v3.applyMatrix4(m); linePts.push(v3.x, v3.y, v3.z); }
+}
+const circle = (r, y, n = 128) => Array.from({ length: n }, (_, i) => [Math.sin(i / n * Math.PI * 2) * r, y, Math.cos(i / n * Math.PI * 2) * r]);
+// angle 0 is the far side of the room (-z); positive turns right. Local +z faces the center.
+const place = (a, r, y = 0) => new THREE.Matrix4().makeRotationY(-a).setPosition(Math.sin(a) * r, y, -Math.cos(a) * r);
+
+/* ══════════ WALL: rounded windows cut out of a dark drum ══════════ */
+function wall(radius, inset, glow) {
+  const geo = new THREE.CylinderGeometry(radius, radius, CEIL, 128, 1, true).translate(0, CEIL / 2, 0);
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    uniforms: { blue: { value: BLUE }, pale: { value: PALE } },
+    vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    fragmentShader: `
+      uniform vec3 blue, pale; varying vec3 vP;
+      float box(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
+      void main(){
+        float bay = atan(vP.x, -vP.z) / 6.2831853 * ${BAYS}.;
+        vec2 p = vec2((fract(bay + .5) - .5) * ${(2 * Math.PI * R / BAYS).toFixed(4)}, vP.y);
+        float lean = 3.55 / (3.55 + (p.y - 3.2) * .17);                       // lower panes widen toward the top
+        float d1 = box(vec2(p.x * lean, p.y - 3.2), vec2(3.55, 1.85) - ${inset.toFixed(2)}, .75);
+        float d2 = box(vec2(abs(p.x) - 1.98, p.y - 8.15), vec2(1.72, 2.25) - ${inset.toFixed(2)}, .8);
+        float d = min(d1, d2);
+        if (d < 0.) discard;
+        float w = fwidth(d) + .001;
+        float e = 1. - smoothstep(.035, .035 + w * 1.5, d);
+        float e2 = 1. - smoothstep(.0, w * 1.5 + .008, abs(d - .2));
+        vec3 c = ${DARK} * (1.2 + .5 * smoothstep(0., 3., p.y));
+        c += pale * e * ${glow.toFixed(2)} + blue * (exp(-d * 5.) * .20 + e2 * .35) * ${glow.toFixed(2)};
+        // the low wall behind the chairs
+        float wy = fwidth(p.y);
+        c += blue * (1. - smoothstep(.0, wy * 1.5 + .01, abs(p.y - .22))) * .3;
+        c += blue * exp(-p.y * 3.) * .06;
+        float sc = p.y * 26.;
+        c *= 1. - .22 * (.5 + .5 * sin(sc * 6.2831)) * smoothstep(.7, .2, fwidth(sc));
+        gl_FragColor = vec4(c, 1.);
+        #include <colorspace_fragment>
+      }`,
+  });
+  scene.add(new THREE.Mesh(geo, mat));
+}
+wall(R, 0, 1.25);
+wall(R + .55, .07, .5);                               // a second skin gives the frames their depth
+
+// the beam between lower and upper windows, and the sill under the glass
+function band(r0, r1, y0, y1) {
+  const b = .07;
+  addSolid(new THREE.LatheGeometry([[r1, y0], [r0 + b, y0], [r0, y0 + b], [r0, y1 - b], [r0 + b, y1], [r1, y1]].map(p => new THREE.Vector2(...p)), 128));
+  for (const y of [y0 + b, y1 - b]) addLine(circle(r0, y), null, true);
+}
+band(12.62, R, 5.18, 5.72);
+band(12.55, R, 1.08, 1.3);
+addLine(circle(12.61, 5.45), null, true);
+
+/* ══════════ PILLARS ══════════ */
+const pillars = [];
+{
+  const leg = new THREE.Shape();                      // splayed at the floor, flaring again into the beam
+  leg.moveTo(-1.75, 0); leg.lineTo(-1.18, 2.7); leg.quadraticCurveTo(-1.05, 4.3, -1.75, 5.18);
+  leg.lineTo(1.75, 5.18); leg.quadraticCurveTo(1.05, 4.3, 1.18, 2.7); leg.lineTo(1.75, 0); leg.closePath();
+  const legGeo = new THREE.ExtrudeGeometry(leg, { depth: .5, bevelEnabled: false, curveSegments: 10 });
+  const upper = new THREE.Shape();
+  upper.moveTo(-1.6, 5.72); upper.quadraticCurveTo(-1.05, 6.1, -1.0, 7.2); upper.lineTo(-1.0, CEIL);
+  upper.lineTo(1.0, CEIL); upper.lineTo(1.0, 7.2); upper.quadraticCurveTo(1.05, 6.1, 1.6, 5.72); upper.closePath();
+  const upGeo = new THREE.ExtrudeGeometry(upper, { depth: .4, bevelEnabled: false, curveSegments: 10 });
+
+  const prof = [];                                    // the hanging column with its rounded foot
+  for (let i = 0; i <= 14; i++) { const a = i / 14 * Math.PI / 2; prof.push(new THREE.Vector2(Math.sin(a) * .8, 2.0 - Math.cos(a) * 1.0)); }
+  prof.push(new THREE.Vector2(.8, CEIL));
+  const col = new THREE.LatheGeometry(prof, 40);
+
+  for (let i = 0; i < BAYS; i++) {
+    const a = (i + .5) / BAYS * Math.PI * 2;
+    const back = place(a, R - .05);
+    addSolid(legGeo.clone(), back); addEdges(legGeo, back, 25);
+    addSolid(upGeo.clone(), back); addEdges(upGeo, back, 25);
+    const m = place(a, 12.05);
+    pillars.push(col.clone().applyMatrix4(m));
+    // the loop of cable that hangs around each column
+    for (const [rad, dip, z] of [[.98, .55, .15], [1.08, .4, .05]]) {
+      const pts = [[-rad, CEIL, z]];
+      for (let k = 0; k <= 24; k++) { const t = k / 24 * Math.PI; pts.push([-Math.cos(t) * rad, 2.0 - Math.sin(t) * (2.0 - dip), z + Math.sin(t) * .35]); }
+      pts.push([rad, CEIL, z]);
+      const curve = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p)), false, "catmullrom", .1);
+      addSolid(new THREE.TubeGeometry(curve, 60, rad < 1 ? .06 : .03, 6), m);
+    }
+    addLine([[0, 1.0, .82], [0, CEIL, .82]], m);
+  }
+}
+scene.add(new THREE.Mesh(mergeGeometries(pillars), holoSolid({ stripes: true })));
+
+/* ══════════ CEILING ══════════ */
+{
+  const top = new THREE.Mesh(new THREE.CircleGeometry(R + .6, 64).rotateX(Math.PI / 2).translate(0, CEIL, 0), new THREE.MeshBasicMaterial({ color: 0x050b15 }));
+  scene.add(top);
+  for (const r of [3.2, 3.4, 6.2, 9.4, 9.6, 12.4]) addLine(circle(r, CEIL - .03), null, true);
+  for (let i = 0; i < BAYS * 2; i++) { const a = i / BAYS / 2 * Math.PI * 2, s = Math.sin(a), c = Math.cos(a); addLine([[s * 3.4, CEIL - .03, c * 3.4], [s * 9.4, CEIL - .03, c * 9.4]]); }
+}
+
+/* ══════════ FLOOR ══════════ */
+const DISC = 6.05;
+{
+  const S = touch ? 2048 : 3072, k = S / 2;
+  const cv = document.createElement("canvas"); cv.width = cv.height = S;
+  const g = cv.getContext("2d");
+  g.fillStyle = "#000"; g.fillRect(0, 0, S, S); g.translate(k, k);
+  const ring = (r, w, a = 1, dash) => { g.lineWidth = w * S / 2048; g.globalAlpha = a; g.setLineDash(dash || []); g.beginPath(); g.arc(0, 0, r * k, 0, 7); g.stroke(); g.setLineDash([]); };
+  g.strokeStyle = "#fff"; g.lineCap = "round"; g.lineJoin = "round";
+  const wash = g.createRadialGradient(0, 0, 0, 0, 0, k);
+  wash.addColorStop(0, "rgba(255,255,255,.20)"); wash.addColorStop(.5, "rgba(255,255,255,.12)"); wash.addColorStop(.98, "rgba(255,255,255,.05)"); wash.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = wash; g.fillRect(-k, -k, S, S);
+  ring(.985, 6); ring(.965, 2, .5);
+  ring(.56, 4); ring(.545, 2, .5);
+  for (let r = .40; r < .54; r += .0145) ring(r, 2, .34, [3 * S / 2048, 7 * S / 2048]);
+  ring(.385, 7); ring(.37, 2, .6); ring(.235, 5); ring(.105, 3, .8);
+
+  // long darts pointing at the center, each filled with script
+  const darts = 32;
+  for (let i = 0; i < darts; i++) {
+    g.save(); g.rotate(i / darts * Math.PI * 2);
+    const y0 = .60 * k, y1 = (i % 2 ? .90 : .945) * k, hw = .045 * k;
+    g.globalAlpha = .95; g.lineWidth = 3.4 * S / 2048;
+    g.beginPath(); g.moveTo(0, y0); g.lineTo(-hw, y1); g.lineTo(hw, y1); g.closePath(); g.stroke();
+    g.globalAlpha = .13; g.fillStyle = "#fff"; g.fill();
+    g.globalAlpha = .75; g.lineWidth = 2.2 * S / 2048;
+    for (let t = .22; t < .95; t += .075) {
+      const w = hw * t * .74, y = y0 + (y1 - y0) * t;
+      g.beginPath(); g.moveTo(-w, y);
+      for (let n = 1; n <= 5; n++) g.lineTo(-w + 2 * w * n / 5, y + (rnd() - .5) * .017 * k);
+      g.stroke();
+    }
+    g.restore();
+  }
+  // the ring of square glyphs
+  const glyphs = 22;
+  for (let i = 0; i < glyphs; i++) {
+    g.save(); g.rotate(i / glyphs * Math.PI * 2); g.translate(0, .302 * k);
+    const u = .0165 * k; g.globalAlpha = 1; g.lineWidth = 4 * S / 2048;
+    g.strokeRect(-2 * u, -2 * u, 4 * u, 4 * u);
+    for (let n = 0; n < 5; n++) {
+      const x = Math.floor(rnd() * 4) - 2, y = Math.floor(rnd() * 4) - 2, h = rnd() > .5;
+      g.beginPath(); g.moveTo(x * u, y * u); g.lineTo((h ? Math.min(x + 2, 2) : x) * u, (h ? y : Math.min(y + 2, 2)) * u); g.stroke();
+    }
+    g.restore();
+  }
+  // inner rosette
+  for (let i = 0; i < 16; i++) {
+    g.save(); g.rotate(i / 16 * Math.PI * 2); g.globalAlpha = .8; g.lineWidth = 3 * S / 2048;
+    g.beginPath(); g.moveTo(0, .115 * k); g.quadraticCurveTo(.035 * k, .17 * k, 0, .225 * k); g.quadraticCurveTo(-.035 * k, .17 * k, 0, .115 * k); g.stroke();
+    g.restore();
+  }
+  const map = new THREE.CanvasTexture(cv);
+  map.colorSpace = THREE.NoColorSpace;
+  map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(R + .6, 96).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    uniforms: { map: { value: map }, blue: { value: BLUE }, pale: { value: PALE }, time },
+    vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    fragmentShader: `
+      uniform sampler2D map; uniform vec3 blue, pale; uniform float time; varying vec3 vP;
+      void main(){
+        float r = length(vP.xz);
+        vec2 uv = vP.xz / ${(DISC * 2).toFixed(3)} + .5;
+        float t = texture2D(map, uv).r * step(r, ${DISC.toFixed(3)});
+        vec3 c = ${DARK} * 1.6;
+        c += blue * t * .55 + pale * t * t * .85;
+        // polished stone: window light lying on the outer floor
+        float bay = atan(vP.x, -vP.z) / 6.2831853 * ${BAYS}.;
+        float win = smoothstep(.42, .22, abs(fract(bay + .5) - .5));
+        c += blue * win * smoothstep(${DISC.toFixed(2)}, ${R.toFixed(2)}, r) * .085;
+        c += blue * exp(-abs(r - ${DISC.toFixed(2)}) * 2.2) * .035;
+        // a slow pulse leaving the center
+        float wave = fract(time * .09) * 9.;
+        c += blue * exp(-pow((r - wave) * 2.4, 2.)) * t * .8 * (1. - wave / 9.);
+        gl_FragColor = vec4(c, 1.);
+        #include <colorspace_fragment>
+      }`,
+  }));
+  scene.add(floor);
+}
+
+/* ══════════ CHAIRS ══════════ */
+const seatCount = Math.max(ROOM.seats, bridge.keepers.filter(k => !k.banner && (!k.retired || k.ghost)).length);
+const STEP = Math.PI * 2 / seatCount;
+const speakers = bridge.active.filter(k => !k.banner);
+const seatAngle = i => (i - (speakers.length - 1) / 2) * STEP;
+{
+  // horseshoe shell: tall behind, low at the arms
+  const N = 34, open = 2.25, top = a => .72 + .62 * Math.pow(Math.max(0, Math.cos(a * .62)), 2.2);
+  const sect = [[-.09, 0], [-.10, .5], [-.09, .93], [-.045, 1], [.045, 1], [.09, .93], [.10, .5], [.09, 0]];
+  const pos = [], uv = [], idx = [], rims = [[], []];
+  for (let i = 0; i <= N; i++) {
+    const a = (i / N * 2 - 1) * open, h = top(a), lean = 1 + .10 * Math.max(0, Math.cos(a));
+    sect.forEach(([o, y], j) => {
+      const r = (.80 + o) * (1 + (lean - 1) * y);
+      const p = [Math.sin(a) * r, .14 + y * (h - .14), -Math.cos(a) * r * .96];
+      pos.push(...p); uv.push(i / N, y);
+      if (j === 2) rims[0].push(p); if (j === 5) rims[1].push(p);
+    });
+    if (i < N) for (let j = 0; j < sect.length - 1; j++) { const q = i * sect.length + j, s = q + sect.length; idx.push(q, s, q + 1, s, s + 1, q + 1); }
+  }
+  for (const e of [0, N]) for (let j = 1; j < sect.length - 1; j++) { const q = e * sect.length; idx.push(q, q + j, q + j + 1); }
+  const shell = new THREE.BufferGeometry();
+  shell.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  shell.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  shell.setIndex(idx); shell.computeVertexNormals();
+  const cushion = new THREE.LatheGeometry([[0, .5], [.56, .5], [.64, .46], [.66, .38], [.66, .16]].map(p => new THREE.Vector2(...p)), 28);
+  const base = new THREE.CylinderGeometry(1.0, 1.08, .14, 10).translate(0, .07, 0);
+  const caps = [0, N].map(e => sect.map((_, j) => pos.slice((e * sect.length + j) * 3, (e * sect.length + j) * 3 + 3)));
+
+  for (let i = 0; i < seatCount; i++) {
+    const m = place(seatAngle(i), SEAT_R);
+    addSolid(shell.clone(), m); addSolid(cushion.clone(), m); addSolid(base.clone(), m);
+    rims.forEach(r => addLine(r, m)); caps.forEach(c => addLine(c, m));
+    addEdges(base, m, 20);
+    addLine(circle(.61, .49, 28), m, true);
+  }
+}
+
+scene.add(new THREE.Mesh(mergeGeometries(solids), holoSolid()));
+const lineMat = new LineMaterial({ color: 0x6fb8ff, linewidth: 1.5, transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false });
+{
+  const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(linePts), lineMat);
+  lines.frustumCulled = false;
+  scene.add(lines);
+}
+
+/* ══════════ THE FIGURE IN THE CENTER ══════════ */
+let figure = null;
+if (ROOM.centerFigure) {
+  const surf = (fn, nu, nv) => {
+    const pos = [], uv = [], idx = [];
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { pos.push(...fn(i / nu * Math.PI * 2, j / nv)); uv.push(i / nu, j / nv); }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i, b = a + nu + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    return g.toNonIndexed();
+  };
+  const mix = THREE.MathUtils.lerp, ss = THREE.MathUtils.smoothstep;
+  const fold = a => Math.sin(a * 11 + .6) * .6 + Math.sin(a * 17 + 2.1) * .4;
+  const robe = surf((a, t) => {                                  // hem to shoulder
+    const y = t * 1.66;
+    let r = mix(.52, .37, ss(t, 0, .75)) * (1 - .62 * ss(t, .86, 1));
+    r *= 1 + fold(a) * mix(.10, .015, ss(t, 0, .9));
+    return [Math.sin(a) * r * 1.12, y + .02, Math.cos(a) * r * .86];
+  }, 120, 34);
+  const mantle = surf((a, t) => {                                // the short cape on the shoulders
+    const r = mix(.445, .15, Math.pow(t, 1.7)) * (1 + Math.sin(a * 13) * .02 * (1 - t));
+    return [Math.sin(a) * r * 1.16, 1.30 + t * .42 + Math.cos(a * 2) * .03 * (1 - t), Math.cos(a) * r * .9];
+  }, 80, 14);
+  const hood = surf((a, t) => {
+    const p = t * Math.PI, y = Math.cos(p), s = Math.sin(p);
+    let z = Math.cos(a) * s * .185;
+    if (z < -.05 && Math.abs(y + .1) < .72) z = mix(z, -.02, .8); // the open front, turned toward the far seats
+    return [Math.sin(a) * s * .158, 1.83 - y * .22, z + .015 + Math.max(0, -y) * .035];
+  }, 40, 26);
+  figure = new THREE.Mesh(mergeGeometries([robe, mantle, hood]), holoSolid({ fade: true }));
+  figure.scale.setScalar(1.3);
+  figure.renderOrder = 2;
+  scene.add(figure);
+}
+
+/* ══════════ OUTSIDE: city lights and the matrix rain ══════════ */
+{
+  // sky: a haze over the horizon
+  const sky = new THREE.Mesh(new THREE.CylinderGeometry(420, 420, 400, 48, 1, true), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, uniforms: { blue: { value: BLUE } },
+    vertexShader: `varying float vY; void main(){ vY = position.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    fragmentShader: `uniform vec3 blue; varying float vY; void main(){
+      vec3 c = vec3(.001,.003,.008) + blue * (exp(-abs(vY + 4.) * .035) * .05);
+      gl_FragColor = vec4(c, 1.);
+      #include <colorspace_fragment>
+    }`,
+  }));
+  sky.renderOrder = -2; scene.add(sky);
+
+  // the city, far below: avenues running out from the tower, rings crossing them
+  const n = touch ? 13000 : 24000, pos = new Float32Array(n * 3), data = new Float32Array(n * 2);
+  const DOWN = -9;
+  for (let i = 0; i < n; i++) {
+    const kind = rnd();
+    let a = rnd() * Math.PI * 2, r = 60 + Math.pow(rnd(), 1.25) * 330, y = DOWN, b = .35 + rnd() * .5;
+    if (kind < .34) { a = Math.round(a / (Math.PI / 21)) * (Math.PI / 21) + (rnd() - .5) * .7 / r; b = .8 + rnd() * .5; }
+    else if (kind < .52) { r = Math.round(r / 17) * 17 + (rnd() - .5) * .8; b = .7 + rnd() * .5; }
+    else { r = Math.round(r / 2.4) * 2.4; y += Math.pow(rnd(), 3) * 15; }                    // lit towers
+    pos.set([Math.sin(a) * r, y, Math.cos(a) * r], i * 3);
+    data.set([b * (rnd() < .02 ? 3 : 1), rnd()], i * 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  g.setAttribute("data", new THREE.BufferAttribute(data, 2));
+  const city = new THREE.Points(g, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { time, blue: { value: BLUE }, pale: { value: PALE }, px: { value: 1 }, glow: { value: ROOM.cityGlow } },
+    vertexShader: `attribute vec2 data; uniform float time, px; varying float vB; void main(){
+      vec4 m = modelViewMatrix * vec4(position, 1.);
+      gl_Position = projectionMatrix * m;
+      vB = 2.1 * data.x * (.75 + .25 * sin(time * (.6 + data.y * 2.) + data.y * 40.)) * smoothstep(480., 140., -m.z);
+      gl_PointSize = clamp(260. / -m.z, 1.6, 6.) * px * (data.x > 1.5 ? 1.5 : 1.);
+    }`,
+    fragmentShader: `uniform vec3 blue, pale; uniform float glow; varying float vB; void main(){
+      float d = length(gl_PointCoord - .5);
+      gl_FragColor = vec4(mix(blue, pale, .55) * vB * glow * smoothstep(.5, .1, d), 1.);
+      #include <colorspace_fragment>
+    }`,
+  }));
+  city.frustumCulled = false; city.renderOrder = -1;
+  scene.add(city); scene.userData.city = city.material;
+
+  // the same characters as before, drawn once into an atlas and animated on the GPU
+  const chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ@#$%^&*+-=[]{}|;:<>?/!～￥（）【】";
+  const COLS = 8, ROWS = 8, C = 64, cv = document.createElement("canvas");
+  cv.width = COLS * C; cv.height = ROWS * C;
+  const q = cv.getContext("2d");
+  q.fillStyle = "#000"; q.fillRect(0, 0, cv.width, cv.height);
+  q.fillStyle = "#fff"; q.font = "600 46px monospace"; q.textAlign = "center"; q.textBaseline = "middle";
+  for (let i = 0; i < 64; i++) q.fillText(chars[i % chars.length], (i % COLS + .5) * C, (Math.floor(i / COLS) + .53) * C);
+  const atlas = new THREE.CanvasTexture(cv);
+  atlas.colorSpace = THREE.NoColorSpace; atlas.flipY = false; atlas.anisotropy = 4;
+
+  const rain = (radius, cell, speed, glow, order) => {
+    const y0 = -20, y1 = 34, h = y1 - y0;
+    const cols = Math.round(2 * Math.PI * radius / cell), rows = Math.round(h / (cell * 1.12));
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, h, 72, 1, true).translate(0, (y0 + y1) / 2, 0), new THREE.ShaderMaterial({
+      side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { time, atlas: { value: atlas }, blue: { value: BLUE }, pale: { value: new THREE.Color("#e4f1ff") } },
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+      fragmentShader: `
+        uniform float time; uniform sampler2D atlas; uniform vec3 blue, pale; varying vec2 vUv;
+        float h1(float n){ return fract(sin(n * 127.13) * 43758.547); }
+        float h2(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.547); }
+        void main(){
+          vec2 g = vec2((1. - vUv.x) * ${cols}., (1. - vUv.y) * ${rows}.);
+          vec2 id = floor(g), f = g - id;
+          float r = h1(id.x + ${order}.7);
+          float sp = (.025 + .05 * h1(id.x * 1.7 + 3.)) * ${(speed * ROOM.rainSpeed).toFixed(3)};
+          float tail = .10 + .30 * h1(id.x * 2.3 + 9.);
+          float behind = fract(time * sp + r * 7. - id.y / ${rows}.);           // 0 at the falling head, growing up the tail
+          float b = max(0., 1. - behind / tail);
+          float head = smoothstep(2.2 / ${rows}., 0., behind);
+          float tick = floor(time * (1.5 + 5. * h2(id)) + h2(id.yx) * 9.);
+          float n = floor(h2(id + tick * 1.37) * 64.);
+          n = h2(id * 1.3 + tick) < .45 ? mod(n, 10.) : n;                       // numbers fall more often, as in the painting
+          vec2 cell = vec2(mod(n, 8.), floor(n / 8.));
+          float a = textureGrad(atlas, (cell + f) / 8., dFdx(g) / 8., dFdy(g) / 8.).r;
+          float digit = step(n, 9.5);
+          vec3 c = mix(blue, pale, digit * .55 + head * .45) * a * (b * b * .8 + head * 1.4) * step(.18, r);
+          gl_FragColor = vec4(c * ${(glow * ROOM.rainGlow).toFixed(2)}, 1.);
+          #include <colorspace_fragment>
+        }`,
+    }));
+    m.renderOrder = -order / 10; scene.add(m);
+  };
+  rain(16, .30, 1.0, 1.25, 1);
+  rain(24, .40, .8, .8, 2);
+  if (!touch) rain(38, .62, .65, .55, 3);
+}
+
+/* ══════════ KEEPERS: your PNGs as holograms ══════════ */
+const holoQuad = new THREE.PlaneGeometry(1, 1, 18, 1);
+{ const p = holoQuad.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, -Math.pow(p.getX(i), 2) * .35); }
+const baseQuad = new THREE.PlaneGeometry(3.4, 3.4).rotateX(-Math.PI / 2);
+const beamGeo = new THREE.CylinderGeometry(1.05, .5, 1.9, 40, 1, true).translate(0, .95, 0);
+const loader = new THREE.TextureLoader();
+const holos = [], tappable = [];
+
+function drawStandIn(k) {                              // shown only when a PNG cannot be found
+  const cv = document.createElement("canvas"); cv.width = 512; cv.height = 640;
+  const g = cv.getContext("2d");
+  const body = () => { g.beginPath(); g.moveTo(40, 640); g.bezierCurveTo(50, 430, 130, 400, 200, 370); g.bezierCurveTo(130, 300, 130, 110, 256, 96); g.bezierCurveTo(382, 110, 382, 300, 312, 370); g.bezierCurveTo(382, 400, 462, 430, 472, 640); };
+  const f = g.createLinearGradient(0, 90, 0, 640); f.addColorStop(0, "#1c3450"); f.addColorStop(1, "#0b1626");
+  body(); g.fillStyle = f; g.fill(); g.lineWidth = 7; g.strokeStyle = "#cfe6ff"; g.stroke();
+  g.beginPath(); g.ellipse(256, 236, 66, 92, 0, 0, 7); g.fillStyle = "#04080f"; g.fill(); g.lineWidth = 4; g.stroke();
+  g.lineWidth = 3; g.globalAlpha = .6;
+  for (const x of [-70, -34, 34, 70]) { g.beginPath(); g.moveTo(256 + x * .7, 392); g.quadraticCurveTo(256 + x, 500, 256 + x * 1.6, 640); g.stroke(); }
+  g.globalAlpha = 1; g.fillStyle = "#fff"; g.font = "700 96px Cinzel, Georgia, serif"; g.textAlign = "center"; g.fillText(k.name[0], 256, 520);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+function drawLabel(k) {
+  const cv = document.createElement("canvas"); cv.width = 768; cv.height = 128;
+  const g = cv.getContext("2d");
+  g.textAlign = "center"; g.textBaseline = "middle"; g.shadowColor = "#04070d"; g.shadowBlur = 18;
+  let size = 84; g.letterSpacing = "16px";
+  do { g.font = `700 ${size}px Cinzel, Georgia, serif`; size -= 4; } while (g.measureText(k.display).width > 740);
+  g.fillStyle = "#fff"; g.fillText(k.display, 392, 66); g.fillText(k.display, 392, 66);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+function makeHolo(k, seat) {
+  const a = seatAngle(seat), color = new THREE.Color(k.color);
+  const root = new THREE.Group();
+  root.position.set(Math.sin(a) * SEAT_R, 0, -Math.cos(a) * SEAT_R);
+  scene.add(root);
+  const turn = new THREE.Group(); root.add(turn);      // turns to face you
+
+  const live = { value: 0 }, show = { value: k.ghost ? 0 : 1 };
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    uniforms: {
+      time, live, show, map: { value: null }, tint: { value: color }, seed: { value: seat * 3.7 },
+      opacity: { value: k.opacity ?? 1 }, bite: { value: new THREE.Vector2((k.biteIn ?? 10) / 100, (k.biteOut ?? 36) / 100) },
+      aspect: { value: 1 },
+    },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    fragmentShader: `
+      uniform sampler2D map; uniform vec3 tint; uniform vec2 bite;
+      uniform float time, live, show, seed, opacity, aspect; varying vec2 vUv;
+      float h(float n){ return fract(sin(n * 91.345) * 47453.5453); }
+      void main(){
+        vec2 uv = vUv;
+        // now and then a band of the image slips sideways
+        float beat = floor(time * 7. + seed);
+        float slip = step(.955, h(beat)) * step(abs(uv.y - h(beat + 4.)), .05);
+        uv.x += slip * (h(beat + 9.) - .5) * .09 + ${reduced ? "0." : "sin(uv.y * 34. + time * 2.) * .0012"};
+        vec4 t = texture2D(map, uv);
+        float split = .0035 + slip * .02;
+        t.r = mix(t.r, texture2D(map, uv + vec2(split, 0.)).r, .8);
+        t.b = mix(t.b, texture2D(map, uv - vec2(split, 0.)).b, .8);
+        float lum = dot(t.rgb, vec3(.2126, .7152, .0722));
+        // same soft oval and bitten corners as the flat page
+        vec2 css = vec2(vUv.x, 1. - vUv.y);
+        float m = 1. - clamp((length((css - vec2(.5, .52)) / vec2(.66, .74)) - .58) / .42, 0., 1.);
+        vec2 px = vec2(css.x * aspect, css.y); float diag = length(vec2(aspect, 1.));
+        m *= clamp((length(px) / diag - bite.x) / (bite.y - bite.x), 0., 1.);
+        m *= clamp((length(px - vec2(aspect, 0.)) / diag - bite.x) / (bite.y - bite.x), 0., 1.);
+        m *= smoothstep(0., .07, vUv.x) * smoothstep(1., .93, vUv.x) * smoothstep(1., .96, vUv.y) * smoothstep(0., .16, vUv.y);
+
+        vec3 c = mix(t.rgb, (lum * 1.35 + .02) * mix(tint, vec3(.62, .84, 1.), .45), ${ROOM.holoTint.toFixed(2)});
+        float ln = vUv.y * 118.;
+        float scan = 1. - .34 * (.5 + .5 * sin(ln * 6.2831 - time * 5.)) * smoothstep(.75, .25, fwidth(ln));
+        float sweep = exp(-pow((fract(vUv.y * .8 + time * .11 + seed) - .5) * 22., 2.));
+        float flick = 1. - ${reduced ? "0." : "(.05 + .10 * live) * h(floor(time * 18.) + seed)"};
+        c = c * scan * flick * (1. + sweep * .5 + live * .55) * ${ROOM.holoGlow.toFixed(2)} + tint * sweep * .03;
+        // arrive and leave by dissolving line by line
+        float a = t.a * m * mix(opacity, 1., live * .6) * smoothstep(0., .25, show * 1.25 - h(floor(vUv.y * 90.) + 2.));
+        gl_FragColor = vec4(c * a, a * clamp(lum * 1.8 + .45, 0., .9));
+        #include <colorspace_fragment>
+      }`,
+  });
+  const face = new THREE.Mesh(holoQuad, mat);
+  face.renderOrder = 5; face.visible = false; turn.add(face);
+
+  const holo = { k, seat, a, root, turn, face, live, show, w: 2, h: ROOM.holoHeight, lit: 0, until: 0, label: null };
+  const fit = tex => {
+    const im = tex.image, asp = im.width / im.height, z = k.zoom || 1;
+    let h = ROOM.holoHeight, w = h * asp;
+    if (w > 2.9) { w = 2.9; h = w / asp; }              // wide pictures keep clear of their neighbors
+    holo.w = w * z; holo.h = h * z;
+    face.scale.set(holo.w, holo.h, 1); face.position.y = .5 + holo.h / 2;
+    mat.uniforms.map.value = tex; mat.uniforms.aspect.value = asp; face.visible = true;
+    if (holo.label) holo.label.position.y = .5 + holo.h + .1;
+    if (bridge.active[bridge.current] === k) focus(bridge.current);
+  };
+  loader.load(k.img, tex => { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; fit(tex); }, undefined, () => fit(drawStandIn(k)));
+
+  const beam = new THREE.Mesh(beamGeo, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    uniforms: { time, live, show, tint: { value: color } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    fragmentShader: `uniform vec3 tint; uniform float time, live, show; varying vec2 vUv; void main(){
+      float s = .6 + .4 * sin(vUv.x * 150. + time * .6);
+      gl_FragColor = vec4(mix(tint, vec3(.5, .8, 1.), .3) * pow(1. - vUv.y, 2.) * s * (.13 + live * .22) * show, 1.);
+      #include <colorspace_fragment>
+    }`,
+  }));
+  beam.position.y = .5; beam.renderOrder = 4; root.add(beam);
+
+  const base = new THREE.Mesh(baseQuad, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { time, live, show, tint: { value: color } },
+    vertexShader: `varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    fragmentShader: `uniform vec3 tint; uniform float time, live, show; varying vec2 vP; void main(){
+      float r = length(vP), w = fwidth(r);
+      float ring = 1. - smoothstep(.012, .012 + w * 1.5, abs(r - 1.22));
+      float t = fract(time * .55), wave = exp(-pow((r - 1.1 - t * .55) * 22., 2.)) * (1. - t) * live;
+      vec3 c = tint * (ring * (.55 + live) + exp(-r * 1.9) * (.30 + live * .5) + wave * 1.2);
+      gl_FragColor = vec4(c * show * smoothstep(1.7, 1.35, r), 1.);
+      #include <colorspace_fragment>
+    }`,
+  }));
+  base.position.y = .02; base.renderOrder = 1; root.add(base);
+
+  const hit = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 3.3), new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }));
+  hit.position.y = 1.7; hit.userData.holo = holo; turn.add(hit); tappable.push(hit);
+
+  holos.push(holo);
+  return holo;
+}
+speakers.forEach((k, i) => makeHolo(k, i));
+bridge.keepers.filter(k => k.ghost && !k.banner && k.retired).forEach((k, i) => makeHolo(k, speakers.length + i));
+
+document.fonts.load("700 74px Cinzel").catch(() => {}).then(() => {
+  for (const h of holos) {
+    h.label = new THREE.Mesh(new THREE.PlaneGeometry(2.3, .383), new THREE.MeshBasicMaterial({ map: drawLabel(h.k), transparent: true, depthWrite: false }));
+    h.label.position.y = .5 + h.h + .1; h.label.renderOrder = 6;
+    h.turn.add(h.label);
+  }
+  wake();
+});
+
+const holoOf = key => holos.find(h => h.k.key === key);
+document.addEventListener("council:speak", e => { const h = holoOf(e.detail); if (h) { h.until = clock + 9; wake(); } });
+document.addEventListener("council:ponder", e => { holos.forEach(h => { h.pondering = h.k.key === e.detail; }); wake(); });
+
+/* ══════════ CAMERA: drag, pinch, tap, keys ══════════
+   Two ways of moving share one rig. "orbit" circles something (the room, a keeper).
+   Pinch all the way in, tap the floor or use WASD and you are "walk"ing on your own feet. */
+const goal = { x: 0, y: 1.5, z: -1.2, yaw: 0, pitch: -.24, dist: 11.2 };
+const cur = { x: 0, y: 2.4, z: -5, yaw: -.5, pitch: .12, dist: 3 };
+let mode = "orbit", ease = 2.2, clock = 0, lastMove = 0, view = { w: 1, h: 1, ox: 0, oy: 0, tx: 0, ty: 0, freeW: 1, freeH: 1 };
+const clamp = THREE.MathUtils.clamp;
+const wake = () => { lastMove = performance.now(); };
+
+function orbit() { mode = "orbit"; document.body.classList.remove("walking"); }
+function overview() {
+  orbit();
+  const tall = view.freeW / view.freeH < .9;
+  Object.assign(goal, tall ? { x: -.75, y: 1.5, z: -3.2, pitch: -.17, dist: 13 } : { x: -1.0, y: 1.95, z: -1.6, pitch: -.165, dist: 12.3 });
+  turnTo(.1);
+}
+function turnTo(yaw) { goal.yaw = yaw + Math.round((cur.yaw - yaw) / (Math.PI * 2)) * Math.PI * 2; }
+
+function focus(i) {
+  const k = bridge.active[i];
+  wake();
+  if (!bridge.entered) return;
+  ease = 2.6;
+  const h = k && holoOf(k.key);
+  if (!h) return overview();
+  orbit();
+  const t = Math.tan(camera.fov * Math.PI / 360);
+  const need = Math.max((h.h + .9) / 2 / (t * view.freeH / view.h), (h.w + .5) / 2 / (t * view.freeW / view.h));
+  goal.x = h.root.position.x; goal.z = h.root.position.z; goal.y = .45 + h.h / 2;
+  goal.dist = clamp(need, 2.6, 6.6); goal.pitch = -.05;
+  turnTo(h.a);
+}
+document.addEventListener("council:focus", e => focus(e.detail));
+document.addEventListener("council:enter", () => { ease = 1.3; layout(); overview(); hint(); });
+document.addEventListener("council:layout", () => { layout(); if (mode === "orbit") focus(bridge.current); });
+
+const dir = new THREE.Vector3();
+const look = s => dir.set(Math.sin(s.yaw) * Math.cos(s.pitch), Math.sin(s.pitch), -Math.cos(s.yaw) * Math.cos(s.pitch));
+
+// how far back the camera may sit before it meets glass, floor or ceiling
+function room(s) {
+  const d = look(s), dx = -d.x, dy = -d.y, dz = -d.z;
+  const a = dx * dx + dz * dz, b = s.x * dx + s.z * dz, c = s.x * s.x + s.z * s.z - CAM_R * CAM_R;
+  let far = a > 1e-5 ? (-b + Math.sqrt(Math.max(0, b * b - a * c))) / a : 99;
+  if (dy > .001) far = Math.min(far, (CEIL - .7 - s.y) / dy);
+  if (dy < -.001) far = Math.min(far, (s.y - .35) / -dy);
+  return Math.max(0, far);
+}
+function confine() {
+  goal.pitch = clamp(goal.pitch, -1.25, 1.1);
+  goal.y = clamp(goal.y, .6, CEIL - 1.2);
+  const r = Math.hypot(goal.x, goal.z);
+  if (r > CAM_R - .1) { goal.x *= (CAM_R - .1) / r; goal.z *= (CAM_R - .1) / r; }
+  goal.dist = mode === "walk" ? 0 : Math.min(goal.dist, room(goal));
+}
+function toWalk() {                                     // step out of orbit without the view jumping
+  if (mode === "walk") return;
+  for (const s of [cur, goal]) { const d = look(s); s.x -= d.x * s.dist; s.y -= d.y * s.dist; s.z -= d.z * s.dist; s.dist = 0; }
+  mode = "walk";
+  document.body.classList.add("walking");
+}
+function walk(fwd, side, up = 0) {
+  toWalk();
+  goal.x += Math.sin(goal.yaw) * fwd + Math.cos(goal.yaw) * side;
+  goal.z += -Math.cos(goal.yaw) * fwd + Math.sin(goal.yaw) * side;
+  goal.y += up;
+}
+function turnBy(dx, dy) {
+  const s = mode === "walk" ? -.0042 : .0052;           // walking: you pull the world. Orbiting: you spin the room
+  goal.yaw += dx * s * (mode === "walk" ? 1 : -1); goal.pitch += dy * (mode === "walk" ? .0036 : -.0036);
+}
+function zoom(amount) {                                 // + travels in, - backs away
+  if (mode === "walk") return walk(amount * 4.5, 0);
+  const step = amount * Math.max(3, goal.dist);
+  if (goal.dist - step < 1.1) { toWalk(); walk(.3, 0); } else goal.dist -= step;
+}
+function slide(dx, dy) {
+  const s = mode === "walk" ? .008 : .0016 * Math.max(3, goal.dist);
+  goal.x -= Math.cos(goal.yaw) * dx * s; goal.z -= Math.sin(goal.yaw) * dx * s; goal.y += dy * s;
+}
+
+/* pointers */
+const fingers = new Map();
+let moved = 0, pinch = null, downAt = 0;
+const held = () => { ease = 11; wake(); hideHint(); };
+const pair = () => { const [a, b] = [...fingers.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+
+canvas.addEventListener("pointerdown", e => {
+  if (document.activeElement && document.activeElement !== canvas) document.activeElement.blur();   // puts the keyboard away
+  canvas.setPointerCapture(e.pointerId);
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey });
+  if (fingers.size === 1) { moved = 0; downAt = performance.now(); } else moved = 99;
+  pinch = fingers.size === 2 ? pair() : null;
+  canvas.classList.add("dragging"); wake();
+});
+canvas.addEventListener("pointermove", e => {
+  const f = fingers.get(e.pointerId);
+  if (!f) { if (e.pointerType === "mouse") canvas.classList.toggle("over", !!pick(e).holo); return; }
+  const dx = e.clientX - f.x, dy = e.clientY - f.y;
+  f.x = e.clientX; f.y = e.clientY;
+  if (fingers.size === 1) {
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (moved < 7) return;
+    held();
+    f.pan ? slide(dx, dy) : turnBy(dx, dy);
+  } else if (fingers.size === 2 && pinch) {
+    const p = pair();
+    held();
+    zoom(Math.log(Math.max(p.d, 20) / Math.max(pinch.d, 20)));
+    slide(p.x - pinch.x, p.y - pinch.y);
+    pinch = p;
+  }
+});
+function lift(e) {
+  if (!fingers.delete(e.pointerId)) return;
+  pinch = fingers.size === 2 ? pair() : null;
+  if (!fingers.size) canvas.classList.remove("dragging");
+  if (e.type === "pointerup" && moved < 7 && performance.now() - downAt < 450) tap(e);
+}
+canvas.addEventListener("pointerup", lift);
+canvas.addEventListener("pointercancel", lift);
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("wheel", e => { e.preventDefault(); held(); ease = 7; zoom(clamp(-e.deltaY * (e.deltaMode ? 16 : 1), -120, 120) * .0016); }, { passive: false });
+for (const n of ["gesturestart", "gesturechange"]) document.addEventListener(n, e => e.preventDefault());   // iOS: pinch moves you, not the page
+
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+function pick(e) {
+  ndc.set(e.clientX / view.w * 2 - 1, -(e.clientY / view.h) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(tappable, false).find(h => h.object.userData.holo.show.value > .5);
+  return hit ? { holo: hit.object.userData.holo } : { floor: ray.ray.intersectPlane(ground, new THREE.Vector3()) };
+}
+const marker = new THREE.Mesh(new THREE.RingGeometry(.32, .37, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x9fd2ff, transparent: true, opacity: 0, depthWrite: false }));
+marker.position.y = .03; scene.add(marker);
+
+function tap(e) {
+  if (!bridge.entered) return;
+  const p = pick(e);
+  hideHint(); wake();
+  if (p.holo) { const i = bridge.active.indexOf(p.holo.k); if (i !== -1) bridge.goTo(i); return; }
+  if (p.floor && Math.hypot(p.floor.x, p.floor.z) < CAM_R) {
+    toWalk(); ease = 2.6;
+    goal.x = p.floor.x; goal.z = p.floor.z; goal.y = 1.75; goal.pitch = -.02;
+    marker.position.x = goal.x; marker.position.z = goal.z; marker.material.opacity = 1;
+  }
+}
+
+/* keys: WASD or up / down to walk, Q and E to sink and rise */
+const keys = new Set();
+const typing = e => e.target.closest && e.target.closest("input,textarea");
+addEventListener("keydown", e => {
+  if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || !bridge.entered) return;
+  if (["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowUp", "ArrowDown"].includes(e.code)) {
+    if (e.code.startsWith("Arrow") && e.target.closest("#chat")) return;
+    keys.add(e.code); held();
+  }
+  if (e.code === "KeyP") { stats = !stats; statsEl.style.display = stats ? "block" : "none"; }
+});
+addEventListener("keyup", e => keys.delete(e.code));
+addEventListener("blur", () => keys.clear());
+
+const hintEl = document.getElementById("hint");
+let hintTimer = 0;
+function hint() {
+  hintEl.textContent = touch ? "Drag to look around. Pinch to travel. Tap a keeper or the floor." : "Drag to look around. Scroll or WASD to travel. Click a keeper or the floor.";
+  hintTimer = setTimeout(() => { hintEl.classList.add("on"); hintTimer = setTimeout(() => hintEl.classList.remove("on"), 9000); }, 1800);
+}
+function hideHint() { if (hintEl.classList.contains("on")) { clearTimeout(hintTimer); hintEl.classList.remove("on"); } }
+
+/* ══════════ RENDERING ══════════ */
+const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: touch ? 2 : 4 });
+const composer = new EffectComposer(renderer, target);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), ROOM.bloom, 0, .5);
+bloom.compositeMaterial.uniforms.bloomFactors.value = [1, .9, .5, .1, .02];   // tight glow on the lines, no fog over the blacks
+bloom.enabled = ROOM.bloom > 0;
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+let dpr = Math.min(devicePixelRatio || 1, touch ? 1.5 : 1.75);
+function layout() {
+  const w = innerWidth, h = innerHeight, open = !document.body.classList.contains("chat-closed") && bridge.entered;
+  view.w = w; view.h = h;
+  // the part of the screen the chat leaves free; the view is centered on it
+  let cw = 0, ch = 0;
+  if (open) {
+    const c = document.getElementById("chat");
+    if (c.offsetWidth > w * .8) ch = c.offsetHeight; else cw = c.offsetWidth;
+  }
+  const foot = innerWidth < 820 ? 84 : 110;              // room for the name and dots
+  view.freeW = w - cw; view.freeH = Math.max(120, h - ch - foot - (open ? 0 : 50));
+  view.tx = cw / 2; view.ty = (ch + foot + (open ? 0 : 50)) / 2; view.lift = ch / 2;
+  camera.aspect = w / h;
+  // tall screens get a wider lens so the circle still reads as a circle
+  camera.fov = clamp(2 * Math.atan(Math.tan(Math.PI * .155) / camera.aspect) * 180 / Math.PI, 52, 80);
+  renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
+  composer.setPixelRatio(dpr); composer.setSize(w, h);
+  bloom.setSize(w * dpr * .5, h * dpr * .5);             // bloom at half size: same look, a quarter of the work
+  scene.userData.city.uniforms.px.value = dpr;
+  wake();
+}
+layout();
+let lastW = innerWidth;
+addEventListener("resize", () => {
+  layout();
+  if (innerWidth !== lastW) { lastW = innerWidth; if (mode === "orbit" && bridge.entered) focus(bridge.current); }
+});
+
+/* pace: full rate while you move, calmer when you rest, asleep in a hidden tab.
+   If a device struggles while moving, sharpness drops first, then the bloom. */
+let last = 0, slow = 0, frames = 0, statT = 0, stats = new URLSearchParams(location.search).has("stats");
+const statsEl = document.getElementById("stats");
+if (stats) statsEl.style.display = "block";
+
+function pace(dt) {
+  if (dt > 1 / 38) slow += dt; else slow = Math.max(0, slow - dt * 2);
+  if (slow < 1.6) return;
+  slow = 0;
+  if (dpr > .8) { dpr = Math.max(.75, dpr - .25); layout(); }
+  else if (bloom.enabled) bloom.enabled = false;
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const still = now - lastMove, gap = still < 2000 ? 0 : still < 30000 ? 30 : 60;
+  if (document.hidden || now - last < gap) return;
+  const dt = Math.min(.1, (now - last) / 1000); last = now;
+  clock += dt;
+  if (!reduced) time.value += dt;
+  if (still < 1500 && still > 0 && bridge.entered && dt < .1) pace(dt);
+
+  if (keys.size) {
+    const v = 5 * dt, on = c => keys.has(c) ? v : 0;
+    walk(on("KeyW") + on("ArrowUp") - on("KeyS") - on("ArrowDown"), on("KeyD") - on("KeyA"), (on("KeyE") - on("KeyQ")) * .6);
+    wake();
+  }
+  confine();
+  if (!bridge.entered) goal.yaw = Math.sin(clock * .07) * .25;   // a slow drift behind the gate
+
+  const s = reduced && ease < 5 ? 1 : 1 - Math.exp(-ease * dt);
+  let gapLeft = 0;
+  for (const n in goal) { const d = goal[n] - cur[n]; cur[n] += d * s; gapLeft += Math.abs(d); }
+  if (gapLeft > .02 && bridge.entered) lastMove = now;
+
+  const d = look(cur), back = Math.min(cur.dist, room(cur));
+  camera.position.set(cur.x - d.x * back, cur.y - d.y * back, cur.z - d.z * back);
+  camera.rotation.set(cur.pitch, -cur.yaw, 0, "YXZ");
+  view.ox += (view.tx - view.ox) * s; view.oy += ((mode === "orbit" && bridge.current ? view.ty : view.lift) - view.oy) * s;
+  camera.setViewOffset(view.w, view.h, view.ox, view.oy, view.w, view.h);
+
+  for (const h of holos) {
+    const p = h.root.position, near = Math.hypot(camera.position.x - p.x, camera.position.z - p.z);
+    h.turn.rotation.y = Math.atan2(camera.position.x - p.x, camera.position.z - p.z);
+    const want = h.pondering ? .55 + .35 * Math.sin(clock * 5) : clock < h.until ? 1 : 0;
+    h.live.value += (want - h.live.value) * Math.min(1, dt * 5);
+    if (h.k.ghost) {                                     // she appears only while she has something to say
+      const here = h.pondering || clock < h.until + 14 ? 1 : 0;
+      h.show.value += clamp(here - h.show.value, -dt * .5, dt * .9);
+    }
+    h.root.visible = h.show.value > .01;
+    if (h.label) {
+      const mine = mode === "orbit" && bridge.active[bridge.current] === h.k;
+      h.label.material.opacity += ((mine ? 0 : clamp((near - 1.2) * .8, 0, .92) * h.show.value) - h.label.material.opacity) * Math.min(1, dt * 6);
+    }
+  }
+  if (figure) {                                          // the figure thins out when you walk through it
+    const o = clamp((Math.hypot(camera.position.x, camera.position.z) - .9) / 1.1, 0, 1);
+    figure.material.uniforms.opacity.value = o; figure.visible = o > .02;
+  }
+  if (marker.material.opacity > 0) marker.material.opacity = Math.max(0, marker.material.opacity - dt * .8);
+
+  composer.render(dt);
+  frames++;
+  if (stats && now - statT > 500) {
+    statsEl.textContent = `${Math.round(frames * 1000 / (now - statT))} fps  dpr ${dpr.toFixed(2)}  bloom ${bloom.enabled ? "on" : "off"}`;
+    frames = 0; statT = now;
+  }
+}
+addEventListener("pageshow", e => { if (e.persisted) { last = performance.now(); wake(); } });
+canvas.addEventListener("webglcontextlost", e => e.preventDefault());
+
+if (bridge.entered) { ease = 1.3; layout(); overview(); hint(); }   // already inside when the chamber finished loading
+requestAnimationFrame(t => { last = t; lastMove = t; frame(t); canvas.classList.add("awake"); });
 </script>
 </body>
 </html>
